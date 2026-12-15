@@ -9,9 +9,9 @@
       "clássico universal"
     ],
     "autores": [
-      "Homero"
+      "Homero",
+      "Robert Fagles"
     ],
-    "mais_recente_edicao": false,
     "data_publicacao": "2013-02-06",
     "editora": "Penguin-Companhia",
     "descricao": "Livro fundador da literatura ocidental que narra a tragédia de Aquiles e a Guerra de Troia.",
@@ -162,7 +162,7 @@
   {
     "titulo": "1984",
     "preco": 59.90,
-    "categoria": "Literatura Clássica",
+    "categoria": "Ficção Científica",
     "tags": [
       "distopia",
       "literatura inglesa",
@@ -551,7 +551,6 @@
     "autores": [
       "Sun Tzu"
     ],
-    "mais_recente_edicao": true,
     "data_publicacao": "século IV a.C.",
     "editora": "Editora Jardim dos Livros",
     "descricao": "Tratado militar chinês que aborda estratégias, táticas e filosofia de guerra, influenciando diversas áreas do conhecimento.",
@@ -662,7 +661,7 @@
   {
     "titulo": "O Diário de Anne Frank",
     "preco": 44.90,
-    "categoria": "Literatura Clássica",
+    "categoria": "Biografia",
     "tags": [
       "biografia",
       "literatura holandesa",
@@ -729,7 +728,9 @@
       "clássico universal"
     ],
     "autores": [
-      "Vyasa (tradicionalmente atribuído)"
+      "Vyasa (tradicionalmente atribuído)",
+      "C. Rajagopalachari",
+      "Kisari Mohan Ganguli"
     ],
     "mais_recente_edicao": true,
     "data_publicacao": "século IV a.C.",
@@ -782,7 +783,7 @@
   {
     "titulo": "A Guerra dos Mundos",
     "preco": 54.90,
-    "categoria": "Literatura Clássica",
+    "categoria": "Ficção Científica",
     "tags": [
       "ficção científica",
       "literatura inglesa",
@@ -802,7 +803,7 @@
   {
     "titulo": "Orgulho e Preconceito",
     "preco": 54.90,
-    "categoria": "Literatura Clássica",
+    "categoria": "Romance",
     "tags": [
       "romance",
       "literatura inglesa",
@@ -862,7 +863,7 @@
   {
     "titulo": "Frankenstein",
     "preco": 44.90,
-    "categoria": "Literatura Clássica",
+    "categoria": "Terror",
     "tags": [
       "terror",
       "ficção científica",
@@ -882,7 +883,7 @@
   {
     "titulo": "Drácula",
     "preco": 49.90,
-    "categoria": "Literatura Clássica",
+    "categoria": "Terror",
     "tags": [
       "terror",
       "literatura inglesa",

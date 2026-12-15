@@ -1,23 +1,60 @@
-from pymongo import MongoClient
-from bson.objectid import ObjectId
 import os
+from datetime import datetime
+from decimal import Decimal
 
-# Configuração da conexão com o MongoDB Atlas
-MONGO_URI = os.environ.get("MONGO_URI")
-client = None
-db = None
-try:
-    if not MONGO_URI:
-        raise ValueError("MONGO_URI não definida")
-    client = MongoClient(MONGO_URI)
-    db = client.livraria  # nome do banco de dados
-except Exception as e:
-    print(f"Erro ao conectar ao MongoDB: {e}")
+import bcrypt
+from bson import ObjectId
+from bson.decimal128 import Decimal128
+from dotenv import load_dotenv
+from pymongo import MongoClient
 
-# Coleções
-livros = db.livros
-usuarios = db.usuarios
-pedidos = db.pedidos
+load_dotenv()
+
+_client = None
+_client_uri = None
+
+
+class MongoConfigurationError(RuntimeError):
+    pass
+
+
+def get_database():
+    global _client, _client_uri
+
+    uri = os.environ.get("MONGO_URI", "").strip()
+    if not uri or "<" in uri or ">" in uri:
+        raise MongoConfigurationError(
+            "Configure uma URI MongoDB válida na variável MONGO_URI."
+        )
+
+    if _client is None or _client_uri != uri:
+        if _client is not None:
+            _client.close()
+        _client = MongoClient(uri, serverSelectionTimeoutMS=5000)
+        _client_uri = uri
+
+    database_name = os.environ.get("MONGO_DB_NAME", "livraria").strip()
+    if not database_name:
+        raise MongoConfigurationError("MONGO_DB_NAME não pode ficar vazio.")
+    return _client[database_name]
+
+
+def _collection(name):
+    return get_database()[name]
+
+
+def _to_object_id(value):
+    if isinstance(value, ObjectId):
+        return value
+    if not ObjectId.is_valid(value):
+        return None
+    return ObjectId(value)
+
+
+def _to_decimal128(value):
+    if isinstance(value, Decimal128):
+        return value
+    return Decimal128(Decimal(str(value)))
 
 
 class Livro:
@@ -52,192 +89,132 @@ class Livro:
         self.imagem_capa = imagem_capa
 
     def salvar(self):
-        """
-        Salvar o livro no banco de dados.
-
-        Entrada:
-        - usa os atributos do objeto (`self`) para construir o documento do livro
-
-        Saída:
-        - retorna o `_id` do documento inserido (ObjectId) em caso de sucesso
-        - ou lança/propaga exceção em caso de erro
-        """
-        pass
+        documento = {
+            "titulo": self.titulo,
+            "preco": _to_decimal128(self.preco),
+            "categoria": self.categoria,
+            "tags": self.tags,
+            "autores": self.autores,
+            "mais_recente_edicao": self.mais_recente_edicao,
+            "data_publicacao": self.data_publicacao,
+            "editora": self.editora,
+            "descricao": self.descricao,
+            "isbn": self.isbn,
+            "estoque": self.estoque,
+            "imagem_capa": self.imagem_capa,
+        }
+        return _collection("livros").insert_one(documento).inserted_id
 
     @staticmethod
     def buscar_por_id(id_livro):
-        """
-        Buscar um livro pelo seu ID.
-
-        Entrada:
-        - `id_livro`: string (hex) ou `ObjectId` representando o `_id` do documento
-
-        Saída:
-        - dicionário com os dados do livro, ou `None` se não encontrado
-
-        Orientações:
-        - Converter `id_livro` para `ObjectId` quando necessário.
-        - Utilizar `db.livros.find_one({"_id": ObjectId(id_livro)})`.
-        - Tratar possíveis exceções de conversão/consulta.
-        """
-        pass
+        object_id = _to_object_id(id_livro)
+        if object_id is None:
+            return None
+        return _collection("livros").find_one({"_id": object_id})
 
     @staticmethod
     def buscar_todos():
-        """
-        Retornar todos os livros.
-
-        Entrada: nenhuma
-
-        Saída:
-        - lista de documentos (cada item é um dicionário representando um livro)
-
-        Orientações:
-        - Usar `livros.find()` e converter o cursor em lista.
-        """
-        pass
+        return list(_collection("livros").find({}).sort("titulo", 1))
 
     @staticmethod
     def buscar_livros(filtros=None, pagina=1, por_pagina=12):
-        """
-        Buscar livros aplicando filtros e paginação.
+        if not isinstance(pagina, int) or pagina < 1:
+            raise ValueError("A página deve ser um inteiro maior ou igual a 1.")
+        if not isinstance(por_pagina, int) or not 1 <= por_pagina <= 100:
+            raise ValueError("por_pagina deve ser um inteiro entre 1 e 100.")
 
-        Entrada:
-        - `filtros`: dicionário de filtros MongoDB (opcional)
-        - `pagina`: número da página (inteiro, 1-based)
-        - `por_pagina`: número de itens por página (inteiro)
-
-        Saída:
-        - tupla `(resultado, total)` onde `resultado` é a lista de documentos da página e `total` é o número total de documentos que satisfazem os filtros
-
-        Orientações:
-        - Calcular `skip = (pagina - 1) * por_pagina`.
-        - Aplicar `.find(filtros).sort(...).skip(skip).limit(por_pagina)` para paginação.
-        - Usar `count_documents(filtros)` para obter o total.
-        - Validar os parâmetros de entrada (p.ex. pagina >= 1).
-        """
-        pass
+        consulta = filtros or {}
+        colecao = _collection("livros")
+        inicio = (pagina - 1) * por_pagina
+        resultado = list(
+            colecao.find(consulta)
+            .sort("titulo", 1)
+            .skip(inicio)
+            .limit(por_pagina)
+        )
+        return resultado, colecao.count_documents(consulta)
 
     @staticmethod
     def categorias_disponiveis():
-        """
-        Retornar a lista de categorias distintas existentes nos documentos.
-
-        Entrada: nenhuma
-
-        Saída:
-        - lista de strings com categorias
-
-        Orientações:
-        - Utilizar `db.livros.distinct("categoria")`.
-        """
-        pass
+        return sorted(
+            categoria
+            for categoria in _collection("livros").distinct("categoria")
+            if isinstance(categoria, str) and categoria
+        )
 
     @staticmethod
     def tags_disponiveis():
-        """
-        Retornar tags distintas (assumindo que `tags` é uma lista em cada documento).
-
-        Entrada: nenhuma
-
-        Saída:
-        - lista de strings com tags únicas
-
-        Orientações:
-        - Utilizar um pipeline de agregação com `$unwind` em `tags` seguido de `$group` para obter valores distintos.
-        """
-        pass
+        return sorted(
+            tag
+            for tag in _collection("livros").distinct("tags")
+            if isinstance(tag, str) and tag
+        )
 
 
 class Usuario:
     def __init__(self, nome, email, senha):
         self.nome = nome
         self.email = email
-        self.senha = senha  # Importante: criptografar antes de salvar!
+        self.senha = senha
 
     def salvar(self):
-        """
-        Salvar o usuário no banco de dados.
-
-        Entrada:
-        - usa os atributos do objeto (`self`) para construir o documento do usuário
-
-        Saída:
-        - retorna o `_id` do documento inserido (ObjectId) em caso de sucesso
-        - ou lança/propaga exceção em caso de erro
-        """
-        pass
+        hashed_password = bcrypt.hashpw(
+            self.senha.encode("utf-8"), bcrypt.gensalt()
+        ).decode("utf-8")
+        return _collection("usuarios").insert_one(
+            {
+                "nome": self.nome,
+                "email": self.email.strip().lower(),
+                "senha": hashed_password,
+            }
+        ).inserted_id
 
     @staticmethod
     def buscar_por_email(email):
-        """
-        Buscar usuário por email.
-
-        Entrada:
-        - `email`: string
-
-        Saída:
-        - dicionário com os dados do usuário ou `None` se não encontrado
-        """
-        pass
+        return _collection("usuarios").find_one(
+            {"email": {"$eq": email.strip().lower()}}
+        )
 
     @staticmethod
     def buscar_por_id(id_usuario):
-        """
-        Buscar usuário por ID.
-
-        Entrada:
-        - `id_usuario`: string (hex) ou `ObjectId`
-
-        Saída:
-        - dicionário com os dados do usuário ou `None` se não encontrado
-        """
-        pass
+        object_id = _to_object_id(id_usuario)
+        if object_id is None:
+            return None
+        return _collection("usuarios").find_one({"_id": object_id})
 
 
 class Pedido:
     def __init__(self, id_usuario, livros, data, total, status="pendente"):
         self.id_usuario = id_usuario
-        self.livros = livros  # lista de dicionários com id_livro, quantidade, preco
-        self.data = data  # data do pedido (ex: datetime.now())
+        self.livros = livros
+        self.data = data
         self.total = total
         self.status = status
 
     def salvar(self):
-        """
-        Salvar o pedido no banco de dados.
-
-        Entrada:
-        - usa os atributos do objeto (`self`) para construir o documento do pedido
-
-        Saída:
-        - retorna o `_id` do documento inserido (ObjectId) em caso de sucesso
-        - ou lança/propaga exceção em caso de erro
-        """
-        pass
+        usuario_id = _to_object_id(self.id_usuario)
+        if usuario_id is None:
+            raise ValueError("O ID do usuário não é válido.")
+        return _collection("pedidos").insert_one(
+            {
+                "id_usuario": usuario_id,
+                "livros": self.livros,
+                "data": self.data or datetime.utcnow(),
+                "total": _to_decimal128(self.total),
+                "status": self.status,
+            }
+        ).inserted_id
 
     @staticmethod
     def buscar_por_usuario(id_usuario):
-        """
-        Buscar pedidos de um usuário.
-
-        Entrada:
-        - `id_usuario`: string (hex) ou `ObjectId`
-
-        Saída:
-        - lista de documentos (pedidos) pertencentes ao usuário
-        """
-        pass
+        usuario_id = _to_object_id(id_usuario)
+        if usuario_id is None:
+            return []
+        return list(_collection("pedidos").find({"id_usuario": usuario_id}))
 
     @staticmethod
     def buscar_por_id(id_pedido):
-        """
-        Buscar pedido por ID.
-
-        Entrada:
-        - `id_pedido`: string (hex) ou `ObjectId`
-
-        Saída:
-        - dicionário com os dados do pedido ou `None` se não encontrado
-        """
-        pass
+        pedido_id = _to_object_id(id_pedido)
+        if pedido_id is None:
+            return None
+        return _collection("pedidos").find_one({"_id": pedido_id})

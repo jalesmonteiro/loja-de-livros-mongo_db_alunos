@@ -1,20 +1,20 @@
 import os
-from dotenv import load_dotenv
-import pymongo
 
-# Carrega as variáveis de ambiente do .env
+from dotenv import load_dotenv
+from pymongo import MongoClient
+
 load_dotenv()
 
-# Obtém a URI do MongoDB Atlas do .env
-MONGO_URI = os.getenv('MONGO_URI')
 
-# Tenta conectar ao MongoDB Atlas
-try:
-    client = pymongo.MongoClient(MONGO_URI)
-    # Testa a conexão listando os nomes dos bancos de dados disponíveis
-    print("Conectado ao MongoDB Atlas com sucesso!")
-    print("Bancos de dados disponíveis:", client.list_database_names())
-    # Fecha a conexão
-    client.close()
-except Exception as e:
-    print(f"Erro ao conectar ao MongoDB Atlas: {e}")
+def testar_conexao():
+    uri = os.environ.get("MONGO_URI", "").strip()
+    if not uri or "<" in uri or ">" in uri:
+        raise ValueError("Configure uma URI MongoDB válida em MONGO_URI.")
+
+    with MongoClient(uri, serverSelectionTimeoutMS=5000) as client:
+        client.admin.command("ping")
+    print("Conexão com o MongoDB estabelecida com sucesso.")
+
+
+if __name__ == "__main__":
+    testar_conexao()

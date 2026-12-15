@@ -1,10 +1,10 @@
 from flask_wtf import FlaskForm
 from wtforms import (
-    StringField, IntegerField, SelectMultipleField, RadioField,
-    BooleanField, SubmitField, PasswordField, TextAreaField, DateField
+    StringField, IntegerField, BooleanField, SubmitField, PasswordField,
+    TextAreaField, DateField
 )
-from wtforms.widgets import ListWidget, CheckboxInput
 from wtforms.validators import DataRequired, Email, Length, Optional
+
 
 class LoginForm(FlaskForm):
     email = StringField('E-mail', validators=[DataRequired(), Email()])
@@ -28,61 +28,6 @@ class ContatoForm(FlaskForm):
     email = StringField('E-mail', validators=[DataRequired(), Email()])
     mensagem = TextAreaField('Mensagem', validators=[DataRequired(), Length(min=10, max=500)])
     submit = SubmitField('Enviar')
-
-class MultiCheckboxField(SelectMultipleField):
-    widget = ListWidget(prefix_label=False)
-    option_widget = CheckboxInput()
-
-class BuscaForm(FlaskForm):
-    # EQUAL - Nome do livro
-    nome = StringField('Nome do Livro', validators=[Optional()])
-    
-    # GREATER/LESS - Preço
-    preco_min = IntegerField('Preço Mínimo', validators=[Optional()])
-    preco_max = IntegerField('Preço Máximo', validators=[Optional()])
-    
-    # IN/NIN - Categorias
-    categorias = SelectMultipleField('Categorias',
-        choices=[
-            ('Literatura Clássica', 'Literatura Clássica'),
-            ('Ficção Científica', 'Ficção Científica'),
-            ('Romance', 'Romance'),
-            ('Terror', 'Terror'),
-            ('Biografia', 'Biografia')
-        ],
-        default=[],
-        validators=[Optional()])
-    categoria_tipo = RadioField('Tipo de filtro de categoria',
-        choices=[
-            ('incluir', 'Incluir categorias'),
-            ('excluir', 'Excluir categorias')
-        ],
-        default='incluir')
-    
-    # EXISTS - Mais recente edição
-    mais_recente = BooleanField('Apenas edições mais recentes', validators=[Optional()])
-    
-    # ALL - Tags (usando MultiCheckboxField)
-    tags = MultiCheckboxField('Tags',
-        choices=[
-            ('romance', 'Romance'),
-            ('literatura brasileira', 'Literatura Brasileira'),
-            ('século XIX', 'Século XIX'),
-            ('ficção', 'Ficção'),
-            ('clássico', 'Clássico')
-        ],
-        validators=[Optional()])
-    
-    # SIZE - Número de autores
-    num_autores = RadioField('Número de autores',
-        choices=[
-            ('1', '1 autor'),
-            ('2', '2 autores'),
-            ('3', '3+ autores')
-        ],
-        validators=[Optional()])
-    
-    submit = SubmitField('Buscar')
 
 # Exemplo de formulário para adicionar/editar livro (opcional)
 class LivroForm(FlaskForm):

@@ -1,207 +1,81 @@
-Loja de Livros — Orientações para Alunos
-=====================================
+# Livraria Online com MongoDB
 
-Visão geral
------------
+Aplicação de catálogo de livros feita com Flask, Jinja e PyMongo. Os filtros são
+montados no servidor e executados na coleção `livros` do MongoDB; não há dados de
+catálogo mantidos em arrays no frontend.
 
-Este repositório é uma atividade prática para o curso Superior de Sistemas para Internet.
-Os alunos devem:
-- Criar um cluster no MongoDB Atlas.
-- Configurar a variável de ambiente `MONGO_URI` em `.env`.
-- Testar a conexão com `banco/teste_conexao.py`.
-- Popular o banco com `banco/popula_banco.py`.
-- Rodar a aplicação Flask (`app.py`).
-- Implementar os métodos marcados com `pass` em `models.py` para que as páginas funcionem corretamente.
+## Requisitos
 
-Pré-requisitos
---------------
+- Python 3.10 ou superior
+- MongoDB local ou uma instância MongoDB Atlas
 
-- Python 3.8+ instalado
-- Conta no MongoDB Atlas (gratuita serve para a atividade)
-- Recomenda-se criar um ambiente virtual
-
-Instalação local
-----------------
-
-1. Criar e ativar um ambiente virtual (Windows):
+## Instalação no Windows (PowerShell)
 
 ```powershell
-python -m venv venv
-venv\Scripts\activate
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
-Em Unix/macOS:
+Se `.env` já existir, não o sobrescreva: edite nele a URI e a chave secreta.
+Exemplo para MongoDB local:
 
-```bash
-python3 -m venv venv
-source venv/bin/activate
+```dotenv
+MONGO_URI=mongodb://localhost:27017
+MONGO_DB_NAME=livraria
+SECRET_KEY=gere-uma-chave-secreta-unica
 ```
 
-2. Instalar dependências:
+Gere uma chave de sessão com:
 
-```bash
-pip install -r requirements.txt
+```powershell
+python -c "import secrets; print(secrets.token_hex(32))"
 ```
 
-Configurar o MongoDB Atlas
---------------------------
+Para Atlas, use a URI fornecida em **Connect > Connect your application** e
+substitua usuário, senha e host. Se a senha tiver caracteres especiais, use a
+codificação URL adequada. Nunca compartilhe ou versione o arquivo `.env`.
 
-1. Acesse https://www.mongodb.com/atlas e crie uma conta.
-2. Crie um cluster grátis (Shared Cluster).
-3. Em "Database Access" crie um usuário (username + password).
-4. Em "Network Access" permita o acesso do seu IP (ou use 0.0.0.0/0 para liberação total em laboratório).
-5. Em "Clusters" clique em "Connect" → "Connect your application" → selecione driver Python e copie a connection string.
+## Carregar dados e iniciar
 
-Exemplo de connection string (template):
+O script atualiza os livros de exemplo por `id` usando `update_one` com
+`upsert=True`. Ele não apaga coleções nem documentos de outros IDs.
 
-```
-mongodb+srv://<usuario>:<senha>@<cluster>.mongodb.net/<nome_do_banco>?retryWrites=true&w=majority
-```
-
-Editar o arquivo `.env`
------------------------
-
-No arquivo `.env` (na raiz do projeto) substitua pelos seus valores:
-
-- `MONGO_URI`: a connection string do Atlas (substitua `<usuario>`, `<senha>`, `<cluster>` e `<nome_do_banco>`).
-- `SECRET_KEY`: uma string aleatória para o Flask.
-
-O repositório já contém um `.env` de exemplo com placeholders.
-
-Testar conexão com o Atlas
--------------------------
-
-Execute:
-
-```bash
+```powershell
 python banco/teste_conexao.py
-```
-
-Se der certo, verá uma mensagem de sucesso e a lista de bancos de dados disponíveis.
-
-Popular o banco com dados de exemplo
------------------------------------
-
-Para carregar os livros de exemplo no Atlas execute:
-
-```bash
 python banco/popula_banco.py
-```
-
-Isso irá inserir documentos na coleção `livros` do banco `livraria`.
-
-Rodar a aplicação
------------------
-
-```bash
 python app.py
 ```
 
-Acesse http://127.0.0.1:5000 no navegador.
+Abra <http://127.0.0.1:5000>. A base de exemplo cobre diferentes categorias,
+preços, tags, documentos com e sem `mais_recente_edicao` e arrays `autores` com
+um, dois e três elementos.
 
-Implementação em `models.py`
----------------------------
+## Filtros do catálogo
 
-O arquivo `models.py` contém classes com métodos marcados com `pass` que vocês devem implementar.
-Os métodos principais são (arquivo: [models.py](models.py)):
+Os parâmetros recebidos são validados e convertidos para uma consulta permitida;
+o cliente não pode enviar objetos MongoDB arbitrários.
 
-- `Livro.salvar()`
-- `Livro.buscar_por_id(id_livro)`
-- `Livro.buscar_todos()`
-- `Livro.buscar_livros(filtros=None, pagina=1, por_pagina=12)`
-- `Livro.categorias_disponiveis()`
-- `Livro.tags_disponiveis()`
-- `Usuario.salvar()`
-- `Usuario.buscar_por_email(email)`
-- `Usuario.buscar_por_id(id_usuario)`
-- `Pedido.salvar()`
-- `Pedido.buscar_por_usuario(id_usuario)`
-- `Pedido.buscar_por_id(id_pedido)`
+| Filtro | Campo | Operador MongoDB |
+| --- | --- | --- |
+| Título exato | `titulo` | `$eq` |
+| Comparação de preço | `preco` | `$gt`, `$gte`, `$lt` ou `$lte` |
+| Incluir/excluir categorias | `categoria` | `$in` ou `$nin` |
+| Campo de edição presente/ausente | `mais_recente_edicao` | `$exists` |
+| Todas as tags selecionadas | `tags` | `$all` |
+| Quantidade exata de autores | `autores` | `$size` |
 
-Dicas e exemplos de implementação
----------------------------------
+O campo `mais_recente_edicao` já existe no conjunto de dados original. O script
+de carga deixa esse campo ausente em alguns livros de exemplo para permitir
+testar os dois casos de `$exists`. O campo `autores` é armazenado como array.
 
-1) Conversão de IDs
+## Testes
 
-Quando métodos recebem IDs vindos de templates, APIs ou sessions, converta para `ObjectId` de forma robusta. Exemplo genérico para um sistema com `Produto`:
-
-```python
-from bson.objectid import ObjectId
-
-def _to_objectid(id_entrada):
-    try:
-        return ObjectId(id_entrada) if not isinstance(id_entrada, ObjectId) else id_entrada
-    except Exception:
-        return None
-
-# Uso em Produto.buscar_por_id
-oid = _to_objectid(id_entrada)
-if oid is None:
-    return None
+```powershell
+python -m unittest discover -s tests -v
 ```
 
-2) Campos numéricos e `Decimal128`
-
-Em aplicações que armazenam preços ou valores monetários, use `Decimal128` para evitar erros de ponto flutuante. Exemplo genérico para um campo `preco` em `Produto`:
-
-```python
-from bson.decimal128 import Decimal128
-from decimal import Decimal
-
-def _to_decimal128(valor):
-    return Decimal128(Decimal(str(valor)))
-
-doc = {'nome': produto.nome, 'preco': _to_decimal128(produto.preco)}
-```
-
-3) Exemplo de busca paginada (genérico)
-
-Uma função de listagem paginada para qualquer coleção (`produtos`, `items`, etc.):
-
-```python
-def buscar_paginado(col, filtros=None, pagina=1, por_pagina=20):
-    filtros = filtros or {}
-    pagina = max(int(pagina), 1)
-    por_pagina = int(por_pagina)
-    skip = (pagina - 1) * por_pagina
-
-    total = col.count_documents(filtros)
-    cursor = col.find(filtros).skip(skip).limit(por_pagina)
-    return (list(cursor), total)
-```
-
-4) Exemplo de salvar usuário com hash de senha (genérico)
-
-Armazene senhas apenas em forma de hash. Exemplo para um modelo `Cliente`:
-
-```python
-import bcrypt
-
-def salvar_cliente(cliente, colecao_clientes):
-    hashed = bcrypt.hashpw(cliente.senha.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
-    doc = {'nome': cliente.nome, 'email': cliente.email, 'senha': hashed}
-    res = colecao_clientes.insert_one(doc)
-    return res.inserted_id
-```
-
-5) Exemplo de busca de recursos relacionados (genérico)
-
-Buscar documentos relacionados por referência (ex.: `Pedido` por `cliente_id`):
-
-```python
-def buscar_pedidos_por_cliente(colecao_pedidos, id_cliente):
-    try:
-        oid = ObjectId(id_cliente) if not isinstance(id_cliente, ObjectId) else id_cliente
-    except Exception:
-        return []
-    return list(colecao_pedidos.find({'cliente_id': oid}))
-```
-
-6) Boas práticas
-
-- Trate exceções ao converter `ObjectId` e valide inputs.
-- Converta tipos antes de enviar para o banco (ex.: `Decimal128` para valores monetários).
-- Mantenha a lógica de acesso ao banco separada das rotas/controllers.
-- Documente expectativas de tipos e formatos nos métodos do modelo.
-
-Boa prática: nunca comitem credenciais reais no repositório. O `.env` do repositório contém apenas exemplos.
+Os testes verificam os operadores gerados para cada filtro, sua combinação e a
+passagem da consulta pela rota do catálogo. Para testar com o MongoDB real,
+configure `.env`, execute `python banco/teste_conexao.py` e carregue os exemplos.
