@@ -15,11 +15,10 @@
     {% block head_extra %}{% endblock %}
 </head>
 <body class="bg-orange-100 dark:bg-gray-900 text-gray-900 dark:text-gray-100 transition-colors duration-300">
-    <!-- Navbar -->
-    <header class="bg-orange-700 dark:bg-orange-900 shadow">
-        <nav class="container mx-auto flex justify-between items-center py-4 px-4">
-            <a href="{{ url_for('index') }}" class="text-2xl font-bold text-white">Livraria Online</a>
-            <div class="flex items-center gap-4">
+    <header class="site-header">
+        <nav class="site-nav container mx-auto flex justify-between items-center py-4 px-4">
+            <a href="{{ url_for('index') }}" class="brand">Livraria Online</a>
+            <div class="nav-links">
                 <a href="{{ url_for('index') }}" class="hover:text-orange-200">Início</a>
                 <a href="{{ url_for('buscar') }}" class="hover:text-orange-200">Busca</a>
                 <a href="{{ url_for('sobre') }}" class="hover:text-orange-200">Sobre</a>
@@ -31,20 +30,31 @@
                 {% else %}
                     <a href="{{ url_for('login') }}" class="hover:text-orange-200">Entrar</a>
                 {% endif %}
-                <button id="theme-toggle" class="ml-2 rounded-full p-2 bg-orange-600 dark:bg-orange-800 text-white">
+                <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Alternar tema">
                     <span id="theme-toggle-light" class="hidden">☀️</span>
                     <span id="theme-toggle-dark">🌙</span>
                 </button>
             </div>
         </nav>
     </header>
-    <main class="min-h-screen">
+    <main class="site-main min-h-screen">
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+                <div class="flash-messages" role="status">
+                    {% for category, message in messages %}
+                        <div class="notice {% if category == 'error' %}notice-error{% else %}notice-success{% endif %}">
+                            {{ message }}
+                        </div>
+                    {% endfor %}
+                </div>
+            {% endif %}
+        {% endwith %}
         {% block content %}{% endblock %}
     </main>
 
-    <footer class="bg-orange-700 dark:bg-orange-900 text-orange-100 py-6 mt-8">
+    <footer class="site-footer">
         <div class="container mx-auto text-center">
-            &copy; 2024 Livraria Online
+            &copy; 2026 Livraria Online
         </div>
     </footer>
     <script src="{{ url_for('static', filename='js/main.js') }}"></script>

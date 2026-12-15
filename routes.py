@@ -1,94 +1,184 @@
-from decimal import Decimal
-from bson import Decimal128
-from flask import Flask, render_template, request, redirect, url_for, flash, session
-from forms import LoginForm, CadastroForm, ContatoForm, BuscaForm, RecoveryPasswordForm
-from models import Livro, Usuario, Pedido
-from bson.objectid import ObjectId
 import os
+import secrets
+from decimal import Decimal, InvalidOperation
+
+import bcrypt
+from bson.decimal128 import Decimal128
+from flask import Flask, flash, redirect, render_template, request, session, url_for
+from pymongo.errors import PyMongoError
+
+from forms import CadastroForm, ContatoForm, LoginForm, RecoveryPasswordForm
+from models import Livro, MongoConfigurationError, Pedido, Usuario
 
 app = Flask(__name__)
-app.secret_key = os.environ.get("SECRET_KEY") or "uma_chave_secreta_muito_segura"
+app.secret_key = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
+app.config["MAX_CONTENT_LENGTH"] = 1024 * 1024
+
+COMPARADORES_PRECO = {
+    "gt": "$gt",
+    "gte": "$gte",
+    "lt": "$lt",
+    "lte": "$lte",
+}
+MENSAGEM_ERRO_MONGODB = (
+    "Não foi possível acessar o catálogo agora. Confira a configuração do "
+    "MongoDB e tente novamente."
+)
 
 
-# Rota principal
+class ErroDeFiltro(ValueError):
+    pass
+
+
+def montar_filtros(args, categorias_disponiveis, tags_disponiveis):
+    filtros = {}
+
+    nome = args.get("nome", "").strip()
+    if len(nome) > 200:
+        raise ErroDeFiltro("O nome do livro deve ter no máximo 200 caracteres.")
+    if nome:
+        filtros["titulo"] = {"$eq": nome}
+
+    comparador = args.get("comparacao", "gte")
+    if comparador not in COMPARADORES_PRECO:
+        raise ErroDeFiltro("Selecione uma comparação de preço válida.")
+    usar_preco = args.get("usar_preco", "")
+    if usar_preco not in ("", "1"):
+        raise ErroDeFiltro("Selecione uma opção válida para o filtro de preço.")
+    if usar_preco == "1":
+        try:
+            preco = Decimal(args.get("preco", ""))
+        except (InvalidOperation, TypeError):
+            raise ErroDeFiltro("Informe um preço válido.")
+        if not preco.is_finite() or preco < 0 or preco > Decimal("500"):
+            raise ErroDeFiltro("O preço deve estar entre R$ 0,00 e R$ 500,00.")
+        filtros["preco"] = {
+            COMPARADORES_PRECO[comparador]: Decimal128(preco)
+        }
+
+    categorias = args.getlist("categorias")
+    if len(categorias) > 20 or any(
+        categoria not in categorias_disponiveis for categoria in categorias
+    ):
+        raise ErroDeFiltro("Selecione somente categorias disponíveis.")
+    categoria_tipo = args.get("categoria_tipo", "in")
+    if categoria_tipo not in ("in", "nin"):
+        raise ErroDeFiltro("Selecione incluir ou excluir categorias.")
+    if categorias:
+        filtros["categoria"] = {"$" + categoria_tipo: categorias}
+
+    edicao_recente = args.get("mais_recente", "")
+    if edicao_recente not in ("", "1", "0"):
+        raise ErroDeFiltro("Selecione uma opção válida para edição mais recente.")
+    if edicao_recente:
+        filtros["mais_recente_edicao"] = {"$exists": edicao_recente == "1"}
+
+    tags = args.getlist("tags")
+    if len(tags) > 20 or any(tag not in tags_disponiveis for tag in tags):
+        raise ErroDeFiltro("Selecione somente tags disponíveis.")
+    if tags:
+        filtros["tags"] = {"$all": tags}
+
+    quantidade_autores = args.get("num_autores", "")
+    if quantidade_autores not in ("", "1", "2", "3"):
+        raise ErroDeFiltro("Selecione de 1 a 3 autores.")
+    if quantidade_autores:
+        filtros["autores"] = {"$size": int(quantidade_autores)}
+
+    return filtros
+
+
+def _erro_mongodb():
+    app.logger.error("Falha ao consultar o MongoDB.")
+    return MENSAGEM_ERRO_MONGODB
+
+
 @app.route("/")
 def index():
-    busca_form = BuscaForm()
-    todos_livros = Livro.buscar_todos() or []
-    livros_destaque = todos_livros[:4]  # Exemplo: 4 livros em destaque
-    return render_template("index.html", livros=livros_destaque, form=busca_form)
+    try:
+        livros_destaque = Livro.buscar_todos()[:4]
+        return render_template("index.html", livros=livros_destaque)
+    except (MongoConfigurationError, PyMongoError):
+        return render_template(
+            "index.html", livros=[], erro=_erro_mongodb()
+        ), 503
 
 
-# Rota de busca
 @app.route("/buscar")
 def buscar():
-    pagina = int(request.args.get("pagina", 1))
-    nome = request.args.get("nome", "")
-    preco_min = request.args.get("preco_min", None)
-    preco_max = request.args.get("preco_max", None)
-    categorias = request.args.getlist("categorias")
-    tags_include = request.args.getlist("tags_include")
-    tags_exclude = request.args.getlist("tags_exclude")
+    pagina = 1
+    categorias = []
+    tags = []
+    livros = []
+    total = 0
+    erro = None
+    status = 200
 
-    form = BuscaForm()
+    try:
+        categorias = Livro.categorias_disponiveis()
+        tags = Livro.tags_disponiveis()
+        filtros = montar_filtros(request.args, categorias, tags)
+
+        try:
+            pagina = int(request.args.get("pagina", "1"))
+        except ValueError:
+            raise ErroDeFiltro("O número da página é inválido.")
+        if not 1 <= pagina <= 10000:
+            raise ErroDeFiltro("O número da página deve estar entre 1 e 10000.")
+
+        livros, total = Livro.buscar_livros(filtros, pagina, 12)
+    except ErroDeFiltro as exc:
+        erro = str(exc)
+        status = 400
+    except (MongoConfigurationError, PyMongoError):
+        erro = _erro_mongodb()
+        status = 503
+
     por_pagina = 12
-
-    # Monta os filtros para a busca
-    filtros = {}
-    if nome:
-        filtros["titulo"] = {"$regex": nome, "$options": "i"}
-    if preco_min:
-        filtros["preco"] = {"$gte": Decimal128(Decimal(preco_min))}
-    if preco_max:
-        filtros.setdefault("preco", {})["$lte"] = Decimal128(Decimal(preco_max))
-    if categorias:
-        filtros["categoria"] = {"$in": categorias}
-    if tags_include:
-        filtros["tags"] = {"$all": tags_include}
-    # Número de autores (exemplo: se for um filtro de igualdade)
-    # if form.num_autores.data:
-    #     filtros['numero_autores'] = int(form.num_autores.data)
-
-    # Busca paginada via modelo (com fallback caso o método retorne None)
-    res = Livro.buscar_livros(filtros, pagina, por_pagina)
-    if isinstance(res, tuple) and len(res) == 2:
-        livros, total = res
-        livros = livros or []
-        total = int(total or 0)
-    else:
-        livros = res or []
-        total = len(livros)
-    total_paginas = (total // por_pagina) + (1 if total % por_pagina > 0 else 0)
-
-    # Preenche o form com os valores dos filtros (para manter estado)
-    if request.method == "POST":
-        form.process(request.form)
-
-    categorias = Livro.categorias_disponiveis() or []
-    tags = Livro.tags_disponiveis() or []
+    total_paginas = (total + por_pagina - 1) // por_pagina
+    chaves_filtro = (
+        "nome",
+        "usar_preco",
+        "preco",
+        "comparacao",
+        "categorias",
+        "categoria_tipo",
+        "mais_recente",
+        "tags",
+        "num_autores",
+    )
+    pagination_args = {
+        chave: request.args.getlist(chave)
+        for chave in chaves_filtro
+        if chave in request.args
+    }
 
     return render_template(
         "catalogo.html",
         livros=livros,
-        form=form,
         pagina=pagina,
+        total=total,
         total_paginas=total_paginas,
         categorias=categorias,
         tags=tags,
-    )
+        erro=erro,
+        pagination_args=pagination_args,
+    ), status
 
 
-# Página do livro
 @app.route("/livro/<id_livro>")
 def livro(id_livro):
-    livro = Livro.buscar_por_id(id_livro)
-    if not livro:
-        flash("Livro não encontrado!", "error")
-        return redirect(url_for("index"))
-    return render_template("livro.html", livro=livro)
+    try:
+        livro_encontrado = Livro.buscar_por_id(id_livro)
+    except (MongoConfigurationError, PyMongoError):
+        flash(_erro_mongodb(), "error")
+        return redirect(url_for("buscar"))
+    if not livro_encontrado:
+        flash("Livro não encontrado.", "error")
+        return redirect(url_for("buscar"))
+    return render_template("livro.html", livro=livro_encontrado)
 
 
-# Páginas institucionais
 @app.route("/sobre")
 def sobre():
     return render_template("about.html")
@@ -98,7 +188,6 @@ def sobre():
 def contato():
     form = ContatoForm()
     if request.method == "POST" and form.validate_on_submit():
-        # TODO: Enviar e-mail ou salvar mensagem
         flash("Mensagem enviada com sucesso!", "success")
         return redirect(url_for("contato"))
     return render_template("contato.html", form=form)
@@ -109,18 +198,23 @@ def faq():
     return render_template("faq.html")
 
 
-# Autenticação
 @app.route("/login", methods=["GET", "POST"])
 def login():
     form = LoginForm()
     if request.method == "POST" and form.validate_on_submit():
         usuario = Usuario.buscar_por_email(form.email.data)
-        # TODO: Validar senha (usando bcrypt)
-        if usuario:  # Exemplo: sem validação de senha
+        senha_hash = usuario.get("senha", "").encode("utf-8") if usuario else b""
+        try:
+            senha_valida = bool(senha_hash) and bcrypt.checkpw(
+                form.senha.data.encode("utf-8"), senha_hash
+            )
+        except ValueError:
+            senha_valida = False
+        if senha_valida:
             session["user_id"] = str(usuario["_id"])
             flash("Login realizado com sucesso!", "success")
             return redirect(url_for("index"))
-        flash("E-mail ou senha inválidos!", "error")
+        flash("E-mail ou senha inválidos.", "error")
     return render_template("login.html", form=form)
 
 
@@ -129,9 +223,8 @@ def cadastro():
     form = CadastroForm()
     if request.method == "POST" and form.validate_on_submit():
         if form.senha.data != form.confirmar_senha.data:
-            flash("As senhas não coincidem!", "error")
+            flash("As senhas não coincidem.", "error")
         else:
-            # TODO: Criptografar senha antes de salvar
             usuario = Usuario(
                 nome=form.nome.data, email=form.email.data, senha=form.senha.data
             )
@@ -148,21 +241,28 @@ def logout():
     return redirect(url_for("index"))
 
 
-# Área do cliente
 @app.route("/minha-conta")
 def minha_conta():
     if "user_id" not in session:
         flash("Faça login para acessar sua conta.", "warning")
         return redirect(url_for("login"))
-    pedidos = Pedido.buscar_por_usuario(session["user_id"]) or []
-    return render_template("conta.html", pedidos=pedidos)
+    try:
+        usuario = Usuario.buscar_por_id(session["user_id"])
+        pedidos = Pedido.buscar_por_usuario(session["user_id"])
+    except (MongoConfigurationError, PyMongoError):
+        flash(_erro_mongodb(), "error")
+        return redirect(url_for("index"))
+    if not usuario:
+        session.pop("user_id", None)
+        flash("Sua sessão expirou. Entre novamente.", "warning")
+        return redirect(url_for("login"))
+    return render_template("conta.html", usuario=usuario, pedidos=pedidos)
 
 
 @app.route("/recuperar-senha", methods=["GET", "POST"])
 def recuperar_senha():
     form = RecoveryPasswordForm()
     if form.validate_on_submit():
-        # Aqui você processa o e-mail, gera o link, envia e-mail, etc.
         flash(
             "Se o e-mail estiver cadastrado, você receberá um link para redefinir sua senha.",
             "success",
@@ -172,4 +272,4 @@ def recuperar_senha():
 
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    app.run(debug=os.environ.get("FLASK_DEBUG") == "1")

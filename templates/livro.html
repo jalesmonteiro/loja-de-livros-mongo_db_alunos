@@ -20,20 +20,30 @@
             <!-- Informações do livro -->
             <div class="flex-grow">
                 <div class="flex items-center gap-3 mb-4">
-                    {% if livro.mais_recente_edicao %}
+                    {% if livro.mais_recente_edicao is defined and livro.mais_recente_edicao %}
                         <span class="bg-green-700 text-white text-xs px-4 py-1 rounded-full font-semibold shadow">Edição Recente</span>
+                    {% elif livro.mais_recente_edicao is not defined %}
+                        <span class="bg-gray-600 text-white text-xs px-4 py-1 rounded-full font-semibold shadow">Edição não informada</span>
                     {% else %}
                         <span class="bg-orange-800 text-white text-xs px-4 py-1 rounded-full font-semibold shadow">Edição Antiga</span>
                     {% endif %}
                     <h1 class="text-2xl md:text-3xl font-bold text-orange-600 dark:text-orange-400">{{ livro.titulo }}</h1>
                 </div>
                 <p class="text-lg mb-2 text-orange-700 dark:text-orange-300">{{ livro.autores | join(', ') }}</p>
-                <div class="text-3xl font-bold mb-3 text-orange-600 dark:text-orange-400">R$ {{ livro.preco.to_decimal() if livro.preco else '---' }}</div>
+                <div class="text-3xl font-bold mb-3 text-orange-600 dark:text-orange-400">
+                    {% if livro.preco and livro.preco.to_decimal is defined %}
+                        R$ {{ livro.preco.to_decimal() }}
+                    {% elif livro.preco is defined %}
+                        R$ {{ livro.preco }}
+                    {% else %}
+                        Preço indisponível
+                    {% endif %}
+                </div>
                 <div class="mb-4">
                     <span class="font-semibold">Categoria:</span> {{ livro.categoria }}<br>
                     <span class="font-semibold">Editora:</span> {{ livro.editora }}<br>
                     <span class="font-semibold">Ano:</span> {{ livro.data_publicacao.year if livro.data_publicacao else '---' }}<br>
-                    <span class="font-semibold">Autores:</span> {{ livro.numero_autores }}
+                    <span class="font-semibold">Autores:</span> {{ livro.autores | length }}
                 </div>
                 <div class="mb-6">
                     <span class="font-semibold">ISBN:</span> {{ livro.isbn }}

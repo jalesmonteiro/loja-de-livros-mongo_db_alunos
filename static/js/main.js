@@ -15,6 +15,10 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     }
 
+    if (!themeToggle || !lightIcon || !darkIcon) {
+        return;
+    }
+
     // Inicializa tema salvo
     if (localStorage.getItem('theme') === 'dark') {
         html.classList.add('dark');
@@ -27,13 +31,5 @@ document.addEventListener('DOMContentLoaded', function() {
         html.classList.toggle('dark');
         localStorage.setItem('theme', html.classList.contains('dark') ? 'dark' : 'light');
         updateThemeIcon();
-    });
-
-    // Clique no card do livro
-    document.querySelectorAll('[data-id]').forEach(card => {
-        card.addEventListener('click', () => {
-            const id = card.getAttribute('data-id');
-            if (id) window.location.href = '/livro/' + id;
-        });
     });
 });
